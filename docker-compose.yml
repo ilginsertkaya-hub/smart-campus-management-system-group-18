@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:17
+    container_name: scms_postgres
+    restart: always
+    environment:
+      POSTGRES_DB: scms_db
+      POSTGRES_USER: scms_admin
+      POSTGRES_PASSWORD: scms_password
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scms_admin -d scms_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    container_name: scms_web
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_NAME: scms_db
+      DB_USER: scms_admin
+      DB_PASS: scms_password
+    ports:
+      - "80:80"

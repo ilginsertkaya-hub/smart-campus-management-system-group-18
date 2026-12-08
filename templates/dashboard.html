@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SCMS - Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-dark bg-dark px-4 mb-4">
+    <span class="navbar-brand">Smart Campus Management System</span>
+    <div class="text-white">
+        <span class="me-3">{{ session.full_name }} <span class="badge bg-info text-dark">{{ session.app_role|upper }}</span></span>
+        <a href="/logout" class="btn btn-outline-light btn-sm">Logout</a>
+    </div>
+</nav>
+
+<div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, msg in messages %}
+        <div class="alert alert-{{ category }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <div class="row mb-4">
+        <!-- INSERT RESERVATION -->
+        <div class="col-md-6">
+            <div class="card shadow-sm">
+                <div class="card-header bg-primary text-white">New Facility Reservation (INSERT)</div>
+                <div class="card-body">
+                    <form action="/reservations/add" method="POST">
+                        <div class="mb-2">
+                            <label class="form-label">Room / Facility</label>
+                            <select name="facility_id" class="form-select" required>
+                                {% for f in facilities %}
+                                <option value="{{ f.facility_id }}">{{ f.building_name }} - {{ f.facility_name_or_code }} (Max: {{ f.capacity }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="row mb-2">
+                            <div class="col">
+                                <label class="form-label">Start Time</label>
+                                <input type="datetime-local" name="start_time" class="form-control" required>
+                            </div>
+                            <div class="col">
+                                <label class="form-label">End Time</label>
+                                <input type="datetime-local" name="end_time" class="form-control" required>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Attendees</label>
+                            <input type="number" name="attendee_count" class="form-control" value="1" min="1" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm">Book Facility</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- INSERT SERVICE CALL -->
+        <div class="col-md-6">
+            <div class="card shadow-sm">
+                <div class="card-header bg-secondary text-white">Report Service / Fault Call (INSERT)</div>
+                <div class="card-body">
+                    <form action="/calls/add" method="POST">
+                        <div class="mb-2">
+                            <label class="form-label">Location</label>
+                            <select name="facility_id" class="form-select" required>
+                                {% for f in facilities %}
+                                <option value="{{ f.facility_id }}">{{ f.building_name }} - {{ f.facility_name_or_code }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Issue Type</label>
+                            <select name="issue_type" class="form-select" required>
+                                <option value="Cleaning">Cleaning</option>
+                                <option value="Plumbing">Plumbing</option>
+                                <option value="Electrical">Electrical</option>
+                                <option value="Hardware">Hardware</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Description</label>
+                            <input type="text" name="description" class="form-control" placeholder="Describe the issue..." required>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Submit Report</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- FACILITY RESERVATIONS TABLE -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><strong>Facility Reservations</strong> (Update & Delete)</div>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th>ID</th><th>User</th><th>Facility</th><th>Start</th><th>End</th><th>Attendees</th><th>Status</th><th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in reservations %}
+                    <tr>
+                        <td>{{ r.reservation_id }}</td>
+                        <td>{{ r.username }}</td>
+                        <td>{{ r.building_name }} - {{ r.facility_name_or_code }}</td>
+                        <td>{{ r.start_time }}</td>
+                        <td>{{ r.end_time }}</td>
+                        <td>
+                            <form action="/reservations/update/{{ r.reservation_id }}" method="POST" class="d-flex gap-1">
+                                <input type="number" name="attendee_count" value="{{ r.attendee_count }}" class="form-control form-control-sm" style="width:65px;">
+                        </td>
+                        <td>
+                                <select name="status" class="form-select form-select-sm" style="width:120px;">
+                                    <option value="Active" {% if r.status=='Active' %}selected{% endif %}>Active</option>
+                                    <option value="Completed" {% if r.status=='Completed' %}selected{% endif %}>Completed</option>
+                                    <option value="Cancelled" {% if r.status=='Cancelled' %}selected{% endif %}>Cancelled</option>
+                                </select>
+                        </td>
+                        <td class="d-flex gap-1">
+                                <button type="submit" class="btn btn-success btn-sm">Update</button>
+                            </form>
+                            <form action="/reservations/delete/{{ r.reservation_id }}" method="POST">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- SERVICE CALLS TABLE -->
+    <div class="card shadow-sm mb-5">
+        <div class="card-header"><strong>Service Calls</strong> ({% if session.app_role=='admin' %}Admin Assignment & Status Update{% else %}My Reported Issues{% endif %})</div>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th>ID</th><th>Location</th><th>Issue</th><th>Description</th><th>Status</th><th>Assigned Staff</th><th>Resolved At</th><th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for c in service_calls %}
+                    <tr>
+                        <td>{{ c.call_id }}</td>
+                        <td>{{ c.facility_name_or_code }}</td>
+                        <td>{{ c.issue_type }}</td>
+                        <td>{{ c.description }}</td>
+                        {% if session.app_role == 'admin' %}
+                        <td>
+                            <form action="/calls/update/{{ c.call_id }}" method="POST" class="d-flex gap-1">
+                                <select name="status" class="form-select form-select-sm" style="width:130px;">
+                                    <option value="Pending" {% if c.status=='Pending' %}selected{% endif %}>Pending</option>
+                                    <option value="In Progress" {% if c.status=='In Progress' %}selected{% endif %}>In Progress</option>
+                                    <option value="Resolved" {% if c.status=='Resolved' %}selected{% endif %}>Resolved</option>
+                                </select>
+                        </td>
+                        <td>
+                                <select name="assigned_staff_id" class="form-select form-select-sm" style="width:150px;">
+                                    <option value="">-- Unassigned --</option>
+                                    {% for s in staff_list %}
+                                    <option value="{{ s.staff_id }}" {% if c.assigned_staff_id==s.staff_id %}selected{% endif %}>{{ s.first_name }} {{ s.last_name }} ({{ s.role }})</option>
+                                    {% endfor %}
+                                </select>
+                        </td>
+                        <td>{{ c.resolved_at or '-' }}</td>
+                        <td class="d-flex gap-1">
+                                <button type="submit" class="btn btn-success btn-sm">Save</button>
+                            </form>
+                            <form action="/calls/delete/{{ c.call_id }}" method="POST">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </td>
+                        {% else %}
+                        <td><span class="badge bg-secondary">{{ c.status }}</span></td>
+                        <td>{{ c.staff_name or 'Unassigned' }}</td>
+                        <td>{{ c.resolved_at or '-' }}</td>
+                        <td>
+                            <form action="/calls/delete/{{ c.call_id }}" method="POST">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>
