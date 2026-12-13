@@ -168,6 +168,21 @@ def update_reservation(res_id):
     conn = get_db()
     cur = conn.cursor()
     try:
+        cur.execute("SELECT user_id, status FROM facility_reservation WHERE reservation_id = %s", (res_id,))
+        res = cur.fetchone()
+        if not res:
+            flash("Reservation not found.", "danger")
+            return redirect(url_for("dashboard"))
+
+        # Normal kullanıcı başkasının kaydını değiştiremez ve Cancelled kaydı tekrar Active yapamaz
+        if session.get("app_role") != "admin":
+            if res["user_id"] != session["user_id"]:
+                flash("Unauthorized: You can only update your own reservations.", "danger")
+                return redirect(url_for("dashboard"))
+            if res["status"] == "Cancelled":
+                flash("Action denied: Cancelled reservations cannot be reactivated by standard users.", "danger")
+                return redirect(url_for("dashboard"))
+
         cur.execute("""
             UPDATE facility_reservation 
             SET attendee_count = %s, status = %s 
@@ -182,7 +197,7 @@ def update_reservation(res_id):
         cur.close()
         conn.close()
     return redirect(url_for("dashboard"))
-
+    
 # --- DELETE: Facility Reservation ---
 @app.route("/reservations/delete/<int:res_id>", methods=["POST"])
 def delete_reservation(res_id):
