@@ -102,6 +102,7 @@
                 </thead>
                 <tbody>
                     {% for r in reservations %}
+                    {% set is_locked = (session.app_role != 'admin' and r.status == 'Cancelled') %}
                     <tr>
                         <td>{{ r.reservation_id }}</td>
                         <td>{{ r.username }}</td>
@@ -110,17 +111,20 @@
                         <td>{{ r.end_time }}</td>
                         <td>
                             <form action="/reservations/update/{{ r.reservation_id }}" method="POST" class="d-flex gap-1">
-                                <input type="number" name="attendee_count" value="{{ r.attendee_count }}" class="form-control form-control-sm" style="width:65px;">
+                                <input type="number" name="attendee_count" value="{{ r.attendee_count }}" class="form-control form-control-sm" style="width:65px;" {% if is_locked %}disabled{% endif %}>
                         </td>
                         <td>
-                                <select name="status" class="form-select form-select-sm" style="width:120px;">
+                                <select name="status" class="form-select form-select-sm" style="width:120px;" {% if is_locked %}disabled{% endif %}>
                                     <option value="Active" {% if r.status=='Active' %}selected{% endif %}>Active</option>
                                     <option value="Completed" {% if r.status=='Completed' %}selected{% endif %}>Completed</option>
                                     <option value="Cancelled" {% if r.status=='Cancelled' %}selected{% endif %}>Cancelled</option>
                                 </select>
+                                {% if is_locked %}
+                                <input type="hidden" name="status" value="{{ r.status }}">
+                                {% endif %}
                         </td>
                         <td class="d-flex gap-1">
-                                <button type="submit" class="btn btn-success btn-sm">Update</button>
+                                <button type="submit" class="btn btn-success btn-sm" {% if is_locked %}disabled title="Cancelled reservations cannot be modified"{% endif %}>Update</button>
                             </form>
                             <form action="/reservations/delete/{{ r.reservation_id }}" method="POST">
                                 <button type="submit" class="btn btn-danger btn-sm">Delete</button>
@@ -132,7 +136,7 @@
             </table>
         </div>
     </div>
-
+    
     <!-- SERVICE CALLS TABLE -->
     <div class="card shadow-sm mb-5">
         <div class="card-header"><strong>Service Calls</strong> ({% if session.app_role=='admin' %}Admin Assignment & Status Update{% else %}My Reported Issues{% endif %})</div>
