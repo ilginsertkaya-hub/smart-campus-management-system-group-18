@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from flask import Flask, render_template, request, redirect, url_for, session, flash
@@ -80,6 +80,18 @@ def dashboard():
     cur.execute("SELECT * FROM staff WHERE role IN ('Cleaning', 'Maintenance') ORDER BY first_name")
     staff_list = cur.fetchall()
 
+    cur.execute("SELECT * FROM staff WHERE role = 'Driver' ORDER BY first_name")
+    drivers = cur.fetchall()
+
+    cur.execute("""
+        SELECT st.*, s.first_name || ' ' || s.last_name AS driver_name,
+               (SELECT COUNT(*) FROM shuttle_booking sb WHERE sb.trip_id = st.trip_id AND sb.status <> 'Cancelled') AS booked_count
+        FROM shuttle_trip st
+        JOIN staff s ON st.driver_staff_id = s.staff_id
+        ORDER BY st.departure_time DESC
+    """)
+    shuttle_trips = cur.fetchall()
+
     if session["app_role"] == "admin":
         cur.execute("""
             SELECT fr.*, rf.facility_name_or_code, b.building_name, u.username
@@ -102,6 +114,25 @@ def dashboard():
             ORDER BY sc.created_at DESC
         """)
         service_calls = cur.fetchall()
+
+        cur.execute("""
+            SELECT pr.*, u.username
+            FROM parking_spot_reservation pr
+            JOIN campus_user u ON pr.user_id = u.user_id
+            ORDER BY pr.reservation_date DESC, pr.parking_res_id DESC
+        """)
+        parking_reservations = cur.fetchall()
+
+        cur.execute("""
+            SELECT sb.*, st.route_name, st.departure_time, u.username,
+                   s.first_name || ' ' || s.last_name AS driver_name
+            FROM shuttle_booking sb
+            JOIN shuttle_trip st ON sb.trip_id = st.trip_id
+            JOIN campus_user u ON sb.user_id = u.user_id
+            JOIN staff s ON st.driver_staff_id = s.staff_id
+            ORDER BY st.departure_time DESC, sb.queue_number ASC
+        """)
+        shuttle_bookings = cur.fetchall()
     else:
         cur.execute("""
             SELECT fr.*, rf.facility_name_or_code, b.building_name, u.username
@@ -127,11 +158,42 @@ def dashboard():
         """, (session["user_id"],))
         service_calls = cur.fetchall()
 
+        cur.execute("""
+            SELECT pr.*, u.username
+            FROM parking_spot_reservation pr
+            JOIN campus_user u ON pr.user_id = u.user_id
+            WHERE pr.user_id = %s
+            ORDER BY pr.reservation_date DESC, pr.parking_res_id DESC
+        """, (session["user_id"],))
+        parking_reservations = cur.fetchall()
+
+        cur.execute("""
+            SELECT sb.*, st.route_name, st.departure_time, u.username,
+                   s.first_name || ' ' || s.last_name AS driver_name
+            FROM shuttle_booking sb
+            JOIN shuttle_trip st ON sb.trip_id = st.trip_id
+            JOIN campus_user u ON sb.user_id = u.user_id
+            JOIN staff s ON st.driver_staff_id = s.staff_id
+            WHERE sb.user_id = %s
+            ORDER BY st.departure_time DESC
+        """, (session["user_id"],))
+        shuttle_bookings = cur.fetchall()
+
     cur.close()
     conn.close()
-    return render_template("dashboard.html", facilities=facilities, staff_list=staff_list, reservations=reservations, service_calls=service_calls)
+    return render_template(
+        "dashboard.html",
+        facilities=facilities,
+        staff_list=staff_list,
+        drivers=drivers,
+        shuttle_trips=shuttle_trips,
+        reservations=reservations,
+        service_calls=service_calls,
+        parking_reservations=parking_reservations,
+        shuttle_bookings=shuttle_bookings
+    )
 
-# --- INSERT: Facility Reservation ---
+# --- FACILITY RESERVATION ---
 @app.route("/reservations/add", methods=["POST"])
 def add_reservation():
     if "user_id" not in session:
@@ -173,7 +235,6 @@ def add_reservation():
         conn.close()
     return redirect(url_for("dashboard"))
 
-# --- UPDATE: Facility Reservation ---
 @app.route("/reservations/update/<int:res_id>", methods=["POST"])
 def update_reservation(res_id):
     if "user_id" not in session:
@@ -190,7 +251,6 @@ def update_reservation(res_id):
             flash("Reservation not found.", "danger")
             return redirect(url_for("dashboard"))
 
-        # Normal kullanıcı başkasının kaydını değiştiremez ve Cancelled kaydı tekrar Active yapamaz
         if session.get("app_role") != "admin":
             if res["user_id"] != session["user_id"]:
                 flash("Unauthorized: You can only update your own reservations.", "danger")
@@ -214,7 +274,6 @@ def update_reservation(res_id):
         conn.close()
     return redirect(url_for("dashboard"))
     
-# --- DELETE: Facility Reservation ---
 @app.route("/reservations/delete/<int:res_id>", methods=["POST"])
 def delete_reservation(res_id):
     if "user_id" not in session:
@@ -233,7 +292,7 @@ def delete_reservation(res_id):
         conn.close()
     return redirect(url_for("dashboard"))
 
-# --- INSERT: Service Call ---
+# --- SERVICE CALLS ---
 @app.route("/calls/add", methods=["POST"])
 def add_call():
     if "user_id" not in session:
@@ -259,7 +318,6 @@ def add_call():
         conn.close()
     return redirect(url_for("dashboard"))
 
-# --- UPDATE: Service Call (Admin Role) ---
 @app.route("/calls/update/<int:call_id>", methods=["POST"])
 def update_call(call_id):
     if session.get("app_role") != "admin":
@@ -286,7 +344,6 @@ def update_call(call_id):
         conn.close()
     return redirect(url_for("dashboard"))
 
-# --- DELETE: Service Call ---
 @app.route("/calls/delete/<int:call_id>", methods=["POST"])
 def delete_call(call_id):
     if "user_id" not in session:
@@ -297,6 +354,265 @@ def delete_call(call_id):
         cur.execute("DELETE FROM service_call WHERE call_id = %s", (call_id,))
         conn.commit()
         flash("Service call deleted!", "warning")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Delete Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+# --- PARKING SPOT RESERVATIONS ---
+@app.route("/parking/add", methods=["POST"])
+def add_parking():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    parking_area_name = request.form.get("parking_area_name")
+    spot_number = request.form.get("spot_number", "").strip().upper()
+    license_plate = request.form.get("license_plate", "").strip().upper()
+    reservation_date = request.form.get("reservation_date")
+
+    try:
+        res_date = date.fromisoformat(reservation_date)
+        today_tr = (datetime.utcnow() + timedelta(hours=3)).date()
+        if res_date < today_tr:
+            flash("Invalid date: Cannot reserve a parking spot in the past!", "danger")
+            return redirect(url_for("dashboard"))
+    except ValueError:
+        flash("Invalid date format!", "danger")
+        return redirect(url_for("dashboard"))
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            INSERT INTO parking_spot_reservation (user_id, parking_area_name, spot_number, license_plate, reservation_date, status)
+            VALUES (%s, %s, %s, %s, %s, 'Active')
+        """, (session["user_id"], parking_area_name, spot_number, license_plate, reservation_date))
+        conn.commit()
+        flash("Parking spot reserved successfully!", "success")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Parking Trigger / Constraint Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+@app.route("/parking/update/<int:parking_id>", methods=["POST"])
+def update_parking(parking_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    license_plate = request.form.get("license_plate", "").strip().upper()
+    status = request.form.get("status")
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT user_id, status FROM parking_spot_reservation WHERE parking_res_id = %s", (parking_id,))
+        rec = cur.fetchone()
+        if not rec:
+            flash("Parking reservation not found.", "danger")
+            return redirect(url_for("dashboard"))
+
+        if session.get("app_role") != "admin":
+            if rec["user_id"] != session["user_id"]:
+                flash("Unauthorized: You can only update your own parking reservations.", "danger")
+                return redirect(url_for("dashboard"))
+            if rec["status"] == "Cancelled":
+                flash("Action denied: Cancelled parking reservations cannot be reactivated.", "danger")
+                return redirect(url_for("dashboard"))
+
+        cur.execute("""
+            UPDATE parking_spot_reservation
+            SET license_plate = %s, status = %s
+            WHERE parking_res_id = %s
+        """, (license_plate, status, parking_id))
+        conn.commit()
+        flash("Parking reservation updated!", "success")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Parking Update Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+@app.route("/parking/delete/<int:parking_id>", methods=["POST"])
+def delete_parking(parking_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM parking_spot_reservation WHERE parking_res_id = %s", (parking_id,))
+        conn.commit()
+        flash("Parking reservation deleted!", "warning")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Delete Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+# --- SHUTTLE TRIPS (Admin Management) ---
+@app.route("/shuttle/trips/add", methods=["POST"])
+def add_shuttle_trip():
+    if session.get("app_role") != "admin":
+        flash("Unauthorized: Only admins can schedule shuttle trips.", "danger")
+        return redirect(url_for("dashboard"))
+    driver_staff_id = request.form.get("driver_staff_id")
+    route_name = request.form.get("route_name", "").strip()
+    departure_time = request.form.get("departure_time")
+    capacity = request.form.get("capacity")
+
+    try:
+        dep_dt = datetime.fromisoformat(departure_time)
+        now_tr = (datetime.utcnow() + timedelta(hours=3)).replace(second=0, microsecond=0)
+        if dep_dt < now_tr:
+            flash("Invalid departure time: Cannot schedule a shuttle in the past!", "danger")
+            return redirect(url_for("dashboard"))
+    except ValueError:
+        flash("Invalid date/time format!", "danger")
+        return redirect(url_for("dashboard"))
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            INSERT INTO shuttle_trip (driver_staff_id, route_name, departure_time, capacity)
+            VALUES (%s, %s, %s, %s)
+        """, (driver_staff_id, route_name, departure_time, capacity))
+        conn.commit()
+        flash("Shuttle trip scheduled successfully!", "success")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Shuttle Trip Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+@app.route("/shuttle/trips/update/<int:trip_id>", methods=["POST"])
+def update_shuttle_trip(trip_id):
+    if session.get("app_role") != "admin":
+        flash("Unauthorized: Only admins can update shuttle trips.", "danger")
+        return redirect(url_for("dashboard"))
+    driver_staff_id = request.form.get("driver_staff_id")
+    capacity = request.form.get("capacity")
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            UPDATE shuttle_trip
+            SET driver_staff_id = %s, capacity = %s
+            WHERE trip_id = %s
+        """, (driver_staff_id, capacity, trip_id))
+        conn.commit()
+        flash("Shuttle trip updated!", "success")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Shuttle Trip Update Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+@app.route("/shuttle/trips/delete/<int:trip_id>", methods=["POST"])
+def delete_shuttle_trip(trip_id):
+    if session.get("app_role") != "admin":
+        flash("Unauthorized: Only admins can delete shuttle trips.", "danger")
+        return redirect(url_for("dashboard"))
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM shuttle_trip WHERE trip_id = %s", (trip_id,))
+        conn.commit()
+        flash("Shuttle trip deleted!", "warning")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Delete Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+# --- SHUTTLE BOOKINGS ---
+@app.route("/shuttle/book", methods=["POST"])
+def book_shuttle():
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    trip_id = request.form.get("trip_id")
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT COALESCE(MAX(queue_number), 0) + 1 AS next_q FROM shuttle_booking WHERE trip_id = %s", (trip_id,))
+        next_q = cur.fetchone()["next_q"]
+
+        cur.execute("""
+            INSERT INTO shuttle_booking (trip_id, user_id, queue_number, status)
+            VALUES (%s, %s, %s, 'Confirmed')
+        """, (trip_id, session["user_id"], next_q))
+        conn.commit()
+        flash(f"Shuttle seat booked! Your queue number is #{next_q}.", "success")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Shuttle Booking Constraint / Trigger Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+@app.route("/shuttle/bookings/update/<int:booking_id>", methods=["POST"])
+def update_shuttle_booking(booking_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    status = request.form.get("status")
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT user_id, status FROM shuttle_booking WHERE booking_id = %s", (booking_id,))
+        bk = cur.fetchone()
+        if not bk:
+            flash("Booking not found.", "danger")
+            return redirect(url_for("dashboard"))
+
+        if session.get("app_role") != "admin":
+            if bk["user_id"] != session["user_id"]:
+                flash("Unauthorized: You can only update your own shuttle bookings.", "danger")
+                return redirect(url_for("dashboard"))
+            if bk["status"] == "Cancelled":
+                flash("Action denied: Cancelled shuttle bookings cannot be reactivated.", "danger")
+                return redirect(url_for("dashboard"))
+            if status not in ("Confirmed", "Cancelled"):
+                flash("Action denied: Only drivers/admins can mark passengers as Boarded.", "danger")
+                return redirect(url_for("dashboard"))
+
+        cur.execute("UPDATE shuttle_booking SET status = %s WHERE booking_id = %s", (status, booking_id))
+        conn.commit()
+        flash("Shuttle booking updated!", "success")
+    except Exception as e:
+        conn.rollback()
+        flash(f"Shuttle Update Error: {e.pgerror or str(e)}", "danger")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("dashboard"))
+
+@app.route("/shuttle/bookings/delete/<int:booking_id>", methods=["POST"])
+def delete_shuttle_booking(booking_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("DELETE FROM shuttle_booking WHERE booking_id = %s", (booking_id,))
+        conn.commit()
+        flash("Shuttle booking deleted!", "warning")
     except Exception as e:
         conn.rollback()
         flash(f"Delete Error: {e.pgerror or str(e)}", "danger")
