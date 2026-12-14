@@ -196,5 +196,31 @@
         </div>
     </div>
 </div>
+    <script>
+document.addEventListener("DOMContentLoaded", function() {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    const minDateTime = now.toISOString().slice(0, 16);
+
+    const startInput = document.querySelector('input[name="start_time"]');
+    const endInput = document.querySelector('input[name="end_time"]');
+
+    if (startInput && endInput) {
+        startInput.min = minDateTime;
+        endInput.min = minDateTime;
+
+        startInput.addEventListener("change", function() {
+            if (this.value) {
+                endInput.min = this.value;
+                if (endInput.value && endInput.value <= this.value) {
+                    endInput.value = "";
+                }
+            } else {
+                endInput.min = minDateTime;
+            }
+        });
+    }
+});
+</script>
 </body>
 </html>
