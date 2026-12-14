@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from flask import Flask, render_template, request, redirect, url_for, session, flash
@@ -140,6 +141,21 @@ def add_reservation():
     end_time = request.form.get("end_time")
     attendee_count = request.form.get("attendee_count")
     
+    try:
+        start_dt = datetime.fromisoformat(start_time)
+        end_dt = datetime.fromisoformat(end_time)
+        now_tr = (datetime.utcnow() + timedelta(hours=3)).replace(second=0, microsecond=0)
+
+        if start_dt < now_tr:
+            flash("Invalid date/time: You cannot create a reservation in the past!", "danger")
+            return redirect(url_for("dashboard"))
+        if end_dt <= start_dt:
+            flash("Invalid date/time: End time must be after start time!", "danger")
+            return redirect(url_for("dashboard"))
+    except ValueError:
+        flash("Invalid date/time format!", "danger")
+        return redirect(url_for("dashboard"))
+
     conn = get_db()
     cur = conn.cursor()
     try:
