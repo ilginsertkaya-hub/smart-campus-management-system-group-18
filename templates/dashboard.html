@@ -21,10 +21,10 @@
       {% endfor %}
     {% endwith %}
 
+    <!-- ROW 1: FACILITY RESERVATION & SERVICE CALL FORMS -->
     <div class="row mb-4">
-        <!-- INSERT RESERVATION -->
         <div class="col-md-6">
-            <div class="card shadow-sm">
+            <div class="card shadow-sm h-100">
                 <div class="card-header bg-primary text-white">New Facility Reservation (INSERT)</div>
                 <div class="card-body">
                     <form action="/reservations/add" method="POST">
@@ -56,9 +56,8 @@
             </div>
         </div>
 
-        <!-- INSERT SERVICE CALL -->
         <div class="col-md-6">
-            <div class="card shadow-sm">
+            <div class="card shadow-sm h-100">
                 <div class="card-header bg-secondary text-white">Report Service / Fault Call (INSERT)</div>
                 <div class="card-body">
                     <form action="/calls/add" method="POST">
@@ -85,6 +84,95 @@
                         </div>
                         <button type="submit" class="btn btn-secondary btn-sm">Submit Report</button>
                     </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ROW 2: PARKING SPOT & SHUTTLE BOOKING / TRIP FORMS -->
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-success text-white">Reserve Parking Spot (INSERT)</div>
+                <div class="card-body">
+                    <form action="/parking/add" method="POST">
+                        <div class="mb-2">
+                            <label class="form-label">Parking Area</label>
+                            <select name="parking_area_name" class="form-select" required>
+                                <option value="Engineering Open Lot">Engineering Open Lot</option>
+                                <option value="Architecture Open Lot">Architecture Open Lot</option>
+                                <option value="Library Underground Lot">Library Underground Lot</option>
+                            </select>
+                        </div>
+                        <div class="row mb-2">
+                            <div class="col">
+                                <label class="form-label">Spot Number</label>
+                                <input type="text" name="spot_number" class="form-control" placeholder="e.g. A-04" required>
+                            </div>
+                            <div class="col">
+                                <label class="form-label">License Plate</label>
+                                <input type="text" name="license_plate" class="form-control" placeholder="06ABC123" required>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Reservation Date</label>
+                            <input type="date" name="reservation_date" class="form-control" required>
+                        </div>
+                        <button type="submit" class="btn btn-success btn-sm">Reserve Spot</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-warning text-dark">
+                    <strong>{% if session.app_role == 'admin' %}Schedule New Shuttle Trip (Admin){% else %}Book Campus Shuttle / Ring (INSERT){% endif %}</strong>
+                </div>
+                <div class="card-body">
+                    {% if session.app_role == 'admin' %}
+                    <form action="/shuttle/trips/add" method="POST">
+                        <div class="mb-2">
+                            <label class="form-label">Route Name</label>
+                            <select name="route_name" class="form-select" required>
+                                <option value="Metro - Campus Express">Metro - Campus Express</option>
+                                <option value="South Campus Ring">South Campus Ring</option>
+                                <option value="North - Central Loop">North - Central Loop</option>
+                            </select>
+                        </div>
+                        <div class="row mb-2">
+                            <div class="col">
+                                <label class="form-label">Departure Time</label>
+                                <input type="datetime-local" name="departure_time" class="form-control" required>
+                            </div>
+                            <div class="col">
+                                <label class="form-label">Capacity</label>
+                                <input type="number" name="capacity" class="form-control" value="25" min="1" required>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Assigned Driver</label>
+                            <select name="driver_staff_id" class="form-select" required>
+                                {% for d in drivers %}
+                                <option value="{{ d.staff_id }}">{{ d.first_name }} {{ d.last_name }} ({{ d.shift }} Shift)</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-warning btn-sm">Create Shuttle Trip</button>
+                    </form>
+                    {% else %}
+                    <form action="/shuttle/book" method="POST">
+                        <div class="mb-3">
+                            <label class="form-label">Select Shuttle Trip</label>
+                            <select name="trip_id" class="form-select" required>
+                                {% for t in shuttle_trips %}
+                                <option value="{{ t.trip_id }}">{{ t.route_name }} | {{ t.departure_time }} | Driver: {{ t.driver_name }} ({{ t.booked_count }}/{{ t.capacity }} seats)</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-warning btn-sm">Book Shuttle Seat</button>
+                    </form>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -136,7 +224,147 @@
             </table>
         </div>
     </div>
-    
+
+    <!-- PARKING SPOT RESERVATIONS TABLE -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><strong>Parking Spot Reservations</strong> (Conflict Protected via Trigger)</div>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th>ID</th><th>User</th><th>Parking Area</th><th>Spot</th><th>Date</th><th>License Plate</th><th>Status</th><th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in parking_reservations %}
+                    {% set p_locked = (session.app_role != 'admin' and p.status == 'Cancelled') %}
+                    <tr>
+                        <td>{{ p.parking_res_id }}</td>
+                        <td>{{ p.username }}</td>
+                        <td>{{ p.parking_area_name }}</td>
+                        <td><span class="badge bg-dark">{{ p.spot_number }}</span></td>
+                        <td>{{ p.reservation_date }}</td>
+                        <td>
+                            <form action="/parking/update/{{ p.parking_res_id }}" method="POST" class="d-flex gap-1">
+                                <input type="text" name="license_plate" value="{{ p.license_plate }}" class="form-control form-control-sm" style="width:105px;" {% if p_locked %}disabled{% endif %}>
+                        </td>
+                        <td>
+                                <select name="status" class="form-select form-select-sm" style="width:120px;" {% if p_locked %}disabled{% endif %}>
+                                    <option value="Active" {% if p.status=='Active' %}selected{% endif %}>Active</option>
+                                    <option value="Completed" {% if p.status=='Completed' %}selected{% endif %}>Completed</option>
+                                    <option value="Cancelled" {% if p.status=='Cancelled' %}selected{% endif %}>Cancelled</option>
+                                </select>
+                                {% if p_locked %}
+                                <input type="hidden" name="status" value="{{ p.status }}">
+                                {% endif %}
+                        </td>
+                        <td class="d-flex gap-1">
+                                <button type="submit" class="btn btn-success btn-sm" {% if p_locked %}disabled{% endif %}>Update</button>
+                            </form>
+                            <form action="/parking/delete/{{ p.parking_res_id }}" method="POST">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- SHUTTLE TRIPS & DRIVER ASSIGNMENT TABLE -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><strong>Campus Shuttle / Ring Schedule</strong> ({% if session.app_role=='admin' %}Driver Assignment & Capacity Management{% else %}Available Routes & Drivers{% endif %})</div>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th>Trip ID</th><th>Route</th><th>Departure</th><th>Seats (Booked/Cap)</th><th>Assigned Driver</th>{% if session.app_role=='admin' %}<th>Actions</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in shuttle_trips %}
+                    <tr>
+                        <td>{{ t.trip_id }}</td>
+                        <td>{{ t.route_name }}</td>
+                        <td>{{ t.departure_time }}</td>
+                        {% if session.app_role == 'admin' %}
+                        <td>
+                            <form action="/shuttle/trips/update/{{ t.trip_id }}" method="POST" class="d-flex align-items-center gap-1">
+                                <span>{{ t.booked_count }} /</span>
+                                <input type="number" name="capacity" value="{{ t.capacity }}" min="1" class="form-control form-control-sm" style="width:65px;">
+                        </td>
+                        <td>
+                                <select name="driver_staff_id" class="form-select form-select-sm" style="width:170px;">
+                                    {% for d in drivers %}
+                                    <option value="{{ d.staff_id }}" {% if t.driver_staff_id==d.staff_id %}selected{% endif %}>{{ d.first_name }} {{ d.last_name }}</option>
+                                    {% endfor %}
+                                </select>
+                        </td>
+                        <td class="d-flex gap-1">
+                                <button type="submit" class="btn btn-success btn-sm">Save</button>
+                            </form>
+                            <form action="/shuttle/trips/delete/{{ t.trip_id }}" method="POST">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </td>
+                        {% else %}
+                        <td>{{ t.booked_count }} / {{ t.capacity }}</td>
+                        <td>{{ t.driver_name }}</td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- SHUTTLE BOOKINGS TABLE -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header"><strong>Shuttle / Ring Bookings</strong> (Capacity & Queue Protected)</div>
+        <div class="table-responsive">
+            <table class="table table-striped mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th>Booking ID</th><th>Passenger</th><th>Route</th><th>Departure</th><th>Queue #</th><th>Status</th><th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for b in shuttle_bookings %}
+                    {% set b_locked = (session.app_role != 'admin' and b.status == 'Cancelled') %}
+                    <tr>
+                        <td>{{ b.booking_id }}</td>
+                        <td>{{ b.username }}</td>
+                        <td>{{ b.route_name }}</td>
+                        <td>{{ b.departure_time }}</td>
+                        <td><span class="badge bg-primary">#{{ b.queue_number }}</span></td>
+                        <td>
+                            <form action="/shuttle/bookings/update/{{ b.booking_id }}" method="POST" class="d-flex gap-1">
+                                <select name="status" class="form-select form-select-sm" style="width:125px;" {% if b_locked %}disabled{% endif %}>
+                                    <option value="Confirmed" {% if b.status=='Confirmed' %}selected{% endif %}>Confirmed</option>
+                                    {% if session.app_role == 'admin' or b.status == 'Boarded' %}
+                                    <option value="Boarded" {% if b.status=='Boarded' %}selected{% endif %}>Boarded</option>
+                                    {% endif %}
+                                    <option value="Cancelled" {% if b.status=='Cancelled' %}selected{% endif %}>Cancelled</option>
+                                </select>
+                                {% if b_locked %}
+                                <input type="hidden" name="status" value="{{ b.status }}">
+                                {% endif %}
+                        </td>
+                        <td class="d-flex gap-1">
+                                <button type="submit" class="btn btn-success btn-sm" {% if b_locked %}disabled{% endif %}>Update</button>
+                            </form>
+                            <form action="/shuttle/bookings/delete/{{ b.booking_id }}" method="POST">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- SERVICE CALLS TABLE -->
     <div class="card shadow-sm mb-5">
         <div class="card-header"><strong>Service Calls</strong> ({% if session.app_role=='admin' %}Admin Assignment & Status Update{% else %}My Reported Issues{% endif %})</div>
@@ -196,19 +424,22 @@
         </div>
     </div>
 </div>
-    <script>
+
+<script>
 document.addEventListener("DOMContentLoaded", function() {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     const minDateTime = now.toISOString().slice(0, 16);
+    const minDate = now.toISOString().slice(0, 10);
 
     const startInput = document.querySelector('input[name="start_time"]');
     const endInput = document.querySelector('input[name="end_time"]');
+    const depInput = document.querySelector('input[name="departure_time"]');
+    const parkDateInput = document.querySelector('input[name="reservation_date"]');
 
     if (startInput && endInput) {
         startInput.min = minDateTime;
         endInput.min = minDateTime;
-
         startInput.addEventListener("change", function() {
             if (this.value) {
                 endInput.min = this.value;
@@ -219,6 +450,12 @@ document.addEventListener("DOMContentLoaded", function() {
                 endInput.min = minDateTime;
             }
         });
+    }
+    if (depInput) {
+        depInput.min = minDateTime;
+    }
+    if (parkDateInput) {
+        parkDateInput.min = minDate;
     }
 });
 </script>
