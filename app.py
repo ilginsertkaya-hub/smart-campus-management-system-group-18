@@ -96,15 +96,6 @@ def dashboard():
     drivers = cur.fetchall()
 
     cur.execute("""
-        SELECT st.*, s.first_name || ' ' || s.last_name AS driver_name,
-               (SELECT COUNT(*) FROM shuttle_booking sb WHERE sb.trip_id = st.trip_id AND sb.status <> 'Cancelled') AS booked_count
-        FROM shuttle_trip st
-        JOIN staff s ON st.driver_staff_id = s.staff_id
-        ORDER BY st.departure_time DESC
-    """)
-    shuttle_trips = cur.fetchall()
-
-    cur.execute("""
         SELECT parking_area_name, spot_number, TO_CHAR(reservation_date, 'YYYY-MM-DD') AS res_date
         FROM parking_spot_reservation
         WHERE status = 'Active'
@@ -112,6 +103,15 @@ def dashboard():
     active_parking = cur.fetchall()
 
     if session["app_role"] == "admin":
+        cur.execute("""
+            SELECT st.*, s.first_name || ' ' || s.last_name AS driver_name,
+                   (SELECT COUNT(*) FROM shuttle_booking sb WHERE sb.trip_id = st.trip_id AND sb.status <> 'Cancelled') AS booked_count
+            FROM shuttle_trip st
+            JOIN staff s ON st.driver_staff_id = s.staff_id
+            ORDER BY st.departure_time DESC
+        """)
+        shuttle_trips = cur.fetchall()
+
         cur.execute("""
             SELECT fr.*, rf.facility_name_or_code, b.building_name, u.username
             FROM facility_reservation fr
@@ -153,6 +153,16 @@ def dashboard():
         """)
         shuttle_bookings = cur.fetchall()
     else:
+        cur.execute("""
+            SELECT st.*, s.first_name || ' ' || s.last_name AS driver_name,
+                   (SELECT COUNT(*) FROM shuttle_booking sb WHERE sb.trip_id = st.trip_id AND sb.status <> 'Cancelled') AS booked_count
+            FROM shuttle_trip st
+            JOIN staff s ON st.driver_staff_id = s.staff_id
+            WHERE st.departure_time >= (NOW() AT TIME ZONE 'Europe/Istanbul')
+            ORDER BY st.departure_time ASC
+        """)
+        shuttle_trips = cur.fetchall()
+
         cur.execute("""
             SELECT fr.*, rf.facility_name_or_code, b.building_name, u.username
             FROM facility_reservation fr
@@ -584,6 +594,14 @@ def book_shuttle():
     conn = get_db()
     cur = conn.cursor()
     try:
+        cur.execute("""
+            SELECT 1 FROM shuttle_trip
+            WHERE trip_id = %s AND departure_time >= (NOW() AT TIME ZONE 'Europe/Istanbul')
+        """, (trip_id,))
+        if not cur.fetchone():
+            flash("Invalid selection: This shuttle trip has already departed!", "danger")
+            return redirect(url_for("dashboard"))
+
         cur.execute("SELECT COALESCE(MAX(queue_number), 0) + 1 AS next_q FROM shuttle_booking WHERE trip_id = %s", (trip_id,))
         next_q = cur.fetchone()["next_q"]
 
