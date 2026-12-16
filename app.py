@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, timedelta, date
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -7,6 +8,13 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.secret_key = "scms_secret_key_cmpe341"
+
+ALLOWED_SPOTS = {
+    "Engineering Open Lot": ["A-01", "A-02", "A-03", "A-04", "A-05"],
+    "Architecture Open Lot": ["B-01", "B-02", "B-03", "B-04", "B-05"],
+    "Library Underground Lot": ["C-01", "C-02", "C-03", "C-04", "C-05"],
+}
+PLATE_REGEX = re.compile(r"^(0[1-9]|[1-7][0-9]|8[01])[A-Z]{1,3}[0-9]{2,4}$")
 
 def get_db():
     return psycopg2.connect(
@@ -91,6 +99,13 @@ def dashboard():
         ORDER BY st.departure_time DESC
     """)
     shuttle_trips = cur.fetchall()
+
+    cur.execute("""
+        SELECT parking_area_name, spot_number, TO_CHAR(reservation_date, 'YYYY-MM-DD') AS res_date
+        FROM parking_spot_reservation
+        WHERE status = 'Active'
+    """)
+    active_parking = cur.fetchall()
 
     if session["app_role"] == "admin":
         cur.execute("""
@@ -190,7 +205,8 @@ def dashboard():
         reservations=reservations,
         service_calls=service_calls,
         parking_reservations=parking_reservations,
-        shuttle_bookings=shuttle_bookings
+        shuttle_bookings=shuttle_bookings,
+        active_parking=active_parking
     )
 
 # --- FACILITY RESERVATION ---
@@ -369,8 +385,16 @@ def add_parking():
         return redirect(url_for("login"))
     parking_area_name = request.form.get("parking_area_name")
     spot_number = request.form.get("spot_number", "").strip().upper()
-    license_plate = request.form.get("license_plate", "").strip().upper()
+    license_plate = re.sub(r"\s+", "", request.form.get("license_plate", "")).upper()
     reservation_date = request.form.get("reservation_date")
+
+    if parking_area_name not in ALLOWED_SPOTS or spot_number not in ALLOWED_SPOTS[parking_area_name]:
+        flash("Invalid parking area or spot selection!", "danger")
+        return redirect(url_for("dashboard"))
+
+    if not PLATE_REGEX.match(license_plate):
+        flash("Invalid license plate! Enter a valid Turkish plate (e.g., 06ABC123 or 34AB1234).", "danger")
+        return redirect(url_for("dashboard"))
 
     try:
         res_date = date.fromisoformat(reservation_date)
@@ -403,8 +427,12 @@ def add_parking():
 def update_parking(parking_id):
     if "user_id" not in session:
         return redirect(url_for("login"))
-    license_plate = request.form.get("license_plate", "").strip().upper()
+    license_plate = re.sub(r"\s+", "", request.form.get("license_plate", "")).upper()
     status = request.form.get("status")
+
+    if not PLATE_REGEX.match(license_plate):
+        flash("Invalid license plate! Enter a valid Turkish plate (e.g., 06ABC123).", "danger")
+        return redirect(url_for("dashboard"))
 
     conn = get_db()
     cur = conn.cursor()
