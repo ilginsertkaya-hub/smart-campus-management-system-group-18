@@ -140,9 +140,9 @@
                         <div class="mb-2">
                             <label class="form-label">Route Name</label>
                             <select name="route_name" class="form-select" required>
-                                <option value="Metro - Campus Express">Metro - Campus Express</option>
-                                <option value="South Campus Ring">South Campus Ring</option>
-                                <option value="North - Central Loop">North - Central Loop</option>
+                                <option value="Campus - Kızılay Metro">Campus - Kızılay Metro</option>
+                                <option value="Campus - Koru Metro">Campus - Koru Metro</option>
+                                <option value="Campus - Batıkent">Campus - Batıkent</option>
                             </select>
                         </div>
                         <div class="row mb-2">
@@ -170,12 +170,16 @@
                         <div class="mb-3">
                             <label class="form-label">Select Shuttle Trip</label>
                             <select name="trip_id" class="form-select" required>
-                                {% for t in shuttle_trips %}
-                                <option value="{{ t.trip_id }}">{{ t.route_name }} | {{ t.departure_time }} | Driver: {{ t.driver_name }} ({{ t.booked_count }}/{{ t.capacity }} seats)</option>
-                                {% endfor %}
+                                {% if shuttle_trips %}
+                                    {% for t in shuttle_trips %}
+                                    <option value="{{ t.trip_id }}">{{ t.route_name }} | {{ t.departure_time }} | Driver: {{ t.driver_name }} ({{ t.booked_count }}/{{ t.capacity }} seats)</option>
+                                    {% endfor %}
+                                {% else %}
+                                    <option value="" disabled selected>No upcoming shuttle trips available</option>
+                                {% endif %}
                             </select>
                         </div>
-                        <button type="submit" class="btn btn-warning btn-sm">Book Shuttle Seat</button>
+                        <button type="submit" class="btn btn-warning btn-sm" {% if not shuttle_trips %}disabled{% endif %}>Book Shuttle Seat</button>
                     </form>
                     {% endif %}
                 </div>
@@ -286,7 +290,7 @@
 
     <!-- SHUTTLE TRIPS & DRIVER ASSIGNMENT TABLE -->
     <div class="card shadow-sm mb-4">
-        <div class="card-header"><strong>Campus Shuttle / Ring Schedule</strong> ({% if session.app_role=='admin' %}Driver Assignment & Capacity Management{% else %}Available Routes & Drivers{% endif %})</div>
+        <div class="card-header"><strong>Campus Shuttle / Ring Schedule</strong> ({% if session.app_role=='admin' %}Driver Assignment & Capacity Management{% else %}Upcoming Routes & Drivers{% endif %})</div>
         <div class="table-responsive">
             <table class="table table-striped mb-0 align-middle">
                 <thead>
