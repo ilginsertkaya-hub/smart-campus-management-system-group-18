@@ -16,6 +16,10 @@ ALLOWED_SPOTS = {
 }
 PLATE_REGEX = re.compile(r"^(0[1-9]|[1-7][0-9]|8[01])[A-Z]{1,3}[0-9]{2,4}$")
 
+def normalize_plate(raw_plate: str) -> str:
+    cleaned = raw_plate.replace("i", "I").replace("İ", "I").replace("ı", "I").upper()
+    return re.sub(r"[^A-Z0-9]", "", cleaned)
+
 def get_db():
     return psycopg2.connect(
         host=os.environ.get("DB_HOST", "db"),
@@ -292,8 +296,9 @@ def update_reservation(res_id):
     
 @app.route("/reservations/delete/<int:res_id>", methods=["POST"])
 def delete_reservation(res_id):
-    if "user_id" not in session:
-        return redirect(url_for("login"))
+    if session.get("app_role") != "admin":
+        flash("Unauthorized: Only admins can delete reservations.", "danger")
+        return redirect(url_for("dashboard"))
     conn = get_db()
     cur = conn.cursor()
     try:
@@ -362,8 +367,9 @@ def update_call(call_id):
 
 @app.route("/calls/delete/<int:call_id>", methods=["POST"])
 def delete_call(call_id):
-    if "user_id" not in session:
-        return redirect(url_for("login"))
+    if session.get("app_role") != "admin":
+        flash("Unauthorized: Only admins can delete service calls.", "danger")
+        return redirect(url_for("dashboard"))
     conn = get_db()
     cur = conn.cursor()
     try:
@@ -385,7 +391,7 @@ def add_parking():
         return redirect(url_for("login"))
     parking_area_name = request.form.get("parking_area_name")
     spot_number = request.form.get("spot_number", "").strip().upper()
-    license_plate = re.sub(r"\s+", "", request.form.get("license_plate", "")).upper()
+    license_plate = normalize_plate(request.form.get("license_plate", ""))
     reservation_date = request.form.get("reservation_date")
 
     if parking_area_name not in ALLOWED_SPOTS or spot_number not in ALLOWED_SPOTS[parking_area_name]:
@@ -427,7 +433,7 @@ def add_parking():
 def update_parking(parking_id):
     if "user_id" not in session:
         return redirect(url_for("login"))
-    license_plate = re.sub(r"\s+", "", request.form.get("license_plate", "")).upper()
+    license_plate = normalize_plate(request.form.get("license_plate", ""))
     status = request.form.get("status")
 
     if not PLATE_REGEX.match(license_plate):
@@ -468,8 +474,9 @@ def update_parking(parking_id):
 
 @app.route("/parking/delete/<int:parking_id>", methods=["POST"])
 def delete_parking(parking_id):
-    if "user_id" not in session:
-        return redirect(url_for("login"))
+    if session.get("app_role") != "admin":
+        flash("Unauthorized: Only admins can delete parking reservations.", "danger")
+        return redirect(url_for("dashboard"))
     conn = get_db()
     cur = conn.cursor()
     try:
@@ -633,8 +640,9 @@ def update_shuttle_booking(booking_id):
 
 @app.route("/shuttle/bookings/delete/<int:booking_id>", methods=["POST"])
 def delete_shuttle_booking(booking_id):
-    if "user_id" not in session:
-        return redirect(url_for("login"))
+    if session.get("app_role") != "admin":
+        flash("Unauthorized: Only admins can delete shuttle bookings.", "danger")
+        return redirect(url_for("dashboard"))
     conn = get_db()
     cur = conn.cursor()
     try:
